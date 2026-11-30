@@ -245,9 +245,13 @@ def without_dates(text: str) -> str:
 
 
 def integer_tokens(text: str, decimal: str = ',') -> list[str]:
-    """Whole numbers of two or more digits that stand alone (not part of 27B, Qwen3, 3,5 or 2.6)."""
+    """Whole numbers of two or more digits that stand alone (not part of 27B, Qwen3, 3,5 or 2.6).
+
+    Thousands spaces are dropped, as in decimal_tokens: «340 000» is one number, 340000.
+    """
     sep = re.escape(decimal)
-    return re.findall(r'(?<![\w.,\-])(\d{2,})(?![\w.]|' + sep + r'\d)', text)
+    pattern = r'(?<![\w.,\-])(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d{2,})(?![\w.]|' + sep + r'\d)'
+    return [re.sub(r'[ \u00a0\u202f]', '', t) for t in re.findall(pattern, text)]
 
 
 def render(value, renderers: list[str], decimal: str = ',') -> set[str]:

@@ -54,7 +54,7 @@ def load_claims(plan, article):
 
 
 # A rounded number passes only right after a word that says so; «почти» and its kin also say it is rounded up.
-APPROX = re.compile(r'(?<![а-яё])(около|примерно|приблизительно|порядка|почти|без\s+малого|под)\s+(\d+)(?![\w]|[.,]\d)',
+APPROX = re.compile(r'(?<![а-яё])(около|примерно|приблизительно|порядка|почти|без\s+малого|под)\s+(\d{1,3}(?:[   ]\d{3})+|\d+)(?![\w]|[.,]\d)',
                     re.I)
 ROUNDED_UP = ('почти', 'без малого', 'под')
 
@@ -97,7 +97,7 @@ def check_numbers(texts, claims, plan):
             undated = body if numbers.get('dates') else without_dates(body)
             tokens += integer_tokens(undated, numbers['decimal'])
             # «около 900» for 897,76: a rounded number passes only after a word that says it is rounded.
-            hedged = [number for word, number in APPROX.findall(undated)
+            hedged = [number for word, number in ((w, re.sub(r'[ \u00a0\u202f]', '', n)) for w, n in APPROX.findall(undated))
                       if number in rounded and (rounded[number] or re.sub(r'\s+', ' ', word.lower()) not in ROUNDED_UP)]
         for token in tokens:
             total += 1
