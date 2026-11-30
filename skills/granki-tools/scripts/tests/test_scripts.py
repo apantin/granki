@@ -445,6 +445,33 @@ class StyleTests(SeriesCase):
         self.assertEqual(quotes, ['Мешок — около тысячи.', 'Печь одна — у другого выйдет иначе.', 'Тропа — к реке.'])
         self.assertTrue(any(s.startswith('тире между словами: 3') for s in report['signals']))
 
+    def test_protocol_of_the_undone_and_generic_limits(self):
+        path = self.tmp / 'undone.md'
+        path.write_text('Других изменений мы не исключали. Стоимость мы не оценивали, так никто не собирал. '
+                        'Я ждал трёх процентов, но это была догадка, не расчёт.\n\n'
+                        'Почему он погас, не знаю. Это скорее ощущение, чем доказательство: данных мало. '
+                        'У другого пекаря может выйти иначе.\n', encoding='utf-8')
+        code, report = run(style, '--file', path)
+        cat = report['categories']
+        self.assertEqual([m['quote'] for m in cat['undone']['matches']],
+                         ['мы не исключали', 'мы не оценивали', 'так никто не собирал', 'догадка, не расчёт'])
+        # «не знаю» is human; a generic limit with no fact in it is a refusal
+        self.assertEqual([m['quote'] for m in cat['refusal']['matches']],
+                         ['скорее ощущение, чем доказательство', 'данных мало', 'У другого пекаря может выйти иначе'])
+        self.assertTrue(any(s.startswith('протокол несделанного') for s in report['signals']))
+
+    def test_statements_about_the_world_are_not_protocol(self):
+        path = self.tmp / 'world.md'
+        path.write_text('Это не исключает перегрева. Чек — не доказательство оплаты. Почту до обеда я не проверял, '
+                        'был на даче.\n\nРасход не меряю. Замеров расхода не было. Данных слишком мало. '
+                        'У другого могло выйти иначе.\n', encoding='utf-8')
+        cat = run(style, '--file', path)[1]['categories']
+        # «не исключает», «не доказательство» and a narrative «я не проверял почту» are not protocol
+        self.assertEqual([m['quote'] for m in cat['undone']['matches']],
+                         ['Расход не меряю', 'Замеров расхода не было'])
+        self.assertEqual([m['quote'] for m in cat['refusal']['matches']],
+                         ['Данных слишком мало', 'У другого могло выйти иначе'])
+
     def test_plan_scope_and_input_errors(self):
         p = self.green / 'plan.md'
         code, report = run(style, '--plan', p)
