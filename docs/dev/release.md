@@ -107,11 +107,12 @@ Granki проверен на конкретной версии установщ�
    ```bash
    SANDBOX=$(mktemp -d)
    (cd "$SANDBOX" && npx bmad-method@6.12.4 install --directory . --modules core \
-     --custom-source "https://github.com/apantin/granki@v$V" --tools claude-code,codex --yes)
+     --custom-source "https://github.com/apantin/granki@v$V" --tools claude-code,codex --yes > install.log 2>&1)
    ls "$SANDBOX/.claude/skills" | grep -c '^granki-'      # 9
-   grep -A1 'name: granki' "$SANDBOX/_bmad/_config/manifest.yaml"
+   grep -E "Granki \(?v$V" "$SANDBOX/install.log"       # «Custom module: Granki vX.Y.Z», «Granki (vX.Y.Z, installed)»
    rm -rf "$SANDBOX"
    ```
+   Номер версии здесь смотри в выводе установщика, а не в манифесте. При установке по адресу GitHub BMad 6.12.4 пишет в `_bmad/_config/manifest.yaml` у Granki `version: main`, даже когда ставит тег: при выпуске 0.2.0 так и было, а файлы стояли версии 0.2.0. Номер из `module.yaml` манифест показывает только при установке из рабочей копии (проверка «Перед выпуском»).
 2. **Новый раздел.** Добавь в `CHANGELOG.md` пустой раздел «## Не выпущено» над только что выпущенной версией.
 3. **Свои проекты.** Обнови Granki в проектах, где он стоит, и прогони там `status.py` и `check.py` по сериям.
 
