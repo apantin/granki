@@ -23,6 +23,11 @@ Categories:
   self_ref     the text talks about its data or its own layout: «в таблице»,
                «так она и стоит в таблице», «эта цифра слабее», «дальше это
                видно», «в этом разделе».
+  undone       a report of what the author did not do: «других изменений мы
+               не исключали», «стоимость не оценивали», «не замеряли», «это
+               была догадка, а не расчёт», «так никто не собирал». It reads
+               as a protocol for a reviewer, not a story. «Не знаю» is not
+               counted: people say it too.
   inoculation  a cliché named in order to disown it: «„в разы“ не напишу»,
                «хотя напрашивается».
   colon        a colon that explains inside a prose sentence; not before a
@@ -52,6 +57,9 @@ on three topics (seven texts). Ranges below are «Granki studs» against
   self_ref ≥ 10 per 1000 words: 6–14 against 0–9. The bare model also says
                «в таблице», so self_ref alone is a weak sign.
   refusal or self_ref in ≥ 45% of paragraphs: 60–75% against 0–28%.
+  undone ≥ 3 cases and ≥ 4 per 1000 words (added 2026-11-30 on the texts of
+               the style bench, not the pilot): Granki CI articles 4–10,
+               bike and solar 0–2, the bare model 0–1.5, the authors' posts 0.
   inoculation, anaphora: any case. Inoculation in four Granki versions and
                in no other text; anaphora in two Granki versions and one
                bare-model text.
@@ -116,6 +124,18 @@ REFUSAL = [
     r'(?:выводы?|это|всё это|все это) только (?:про|обо?|для) (?:меня|себя|мо\w+|наш\w+)',
     r'за всех (?:я )?не (?:отвечаю|скажу|ручаюсь)',
     r'решать (?:каждому|вам|тебе|самому|самим|читателю)',
+    # generic limits with no fact in them («данных мало», «у другого может выйти иначе»)
+    r'(?:данных|замеров|наблюдений) (?:слишком |совсем )?(?:мало|немного|недостаточно)',
+    r'у (?:другого|других|каждого|вас)(?: [\w-]+){0,3} (?:может |могут |могло |могла |мог )?(?:выйти|выйдет|быть|будет|получиться|получится|сложиться) (?:иначе|по-другому|по-своему)',
+    r'скорее (?:ощущение|впечатление|догадка|прикидка|наблюдение),? чем (?:доказательство|вывод|факт|замер|правило)',
+]
+UNDONE = [
+    # past tense: «не исключает перегрева» is a statement about the world, «не исключали» is a report
+    r'(?:(?:мы|я) )?(?:[\w-]+ ){0,1}не (?:исключали|исключил[аи]?|оценивали|оценил[аи]?|замеряли|замерял[аи]?|замерил[аи]?|измеряли|измерял[аи]?|измерил[аи]?|мерили|мерил[аи]?|меряли|учитывали|учёл|учел|учла|проверяли|проверил[аи]?|отслеживали|сравнивали|сравнил[аи]?)',
+    r'(?:[\w-]+ )?не (?:меряю|мерю|замеряю|измеряю|оцениваю|отслеживаю)',
+    r'(?:замеров|измерений) (?:[\w-]+ ){0,2}не было',
+    r'(?:так |этого |такого )?никто не (?:мерил|замерял|считал|проверял|собирал|сравнивал|оценивал)',
+    r'(?:догадк|прикидк|оценк)\w*,? (?:а )?не (?:расч[её]т|замер|измерение)',
 ]
 SELF_REF = [
     r'так (?:она|он|оно|они) и (?:стои\w+|записан\w*|остал\w+)(?: в ' + DATA + r')?',
@@ -144,7 +164,8 @@ def compile_any(patterns: list[str]) -> re.Pattern:
     return re.compile(r'(?<![\w-])(?:' + '|'.join(patterns) + r')(?![\w-])', re.I)
 
 
-RX = {'refusal': compile_any(REFUSAL), 'self_ref': compile_any(SELF_REF), 'inoculation': compile_any(INOCULATION)}
+RX = {'refusal': compile_any(REFUSAL), 'self_ref': compile_any(SELF_REF), 'undone': compile_any(UNDONE),
+      'inoculation': compile_any(INOCULATION)}
 WORD = re.compile(r'\d+(?:[.,]\d+)*|[^\W\d_]+(?:-[^\W\d_]+)*')
 SENTENCE_END = re.compile(r'(?<=[.!?…])["»)]?\s+(?=[^a-zа-яё,;:])|\n')
 HEADING = re.compile(r'^ {0,3}#{1,6}(?:[ \t]+(.*?))?[ \t#]*$')
@@ -166,7 +187,7 @@ FAMILIES = {f: base for base, forms in {
 }.items() for f in forms.split()}
 
 # Landmarks from the pilot texts, see the module docstring.
-SIGNAL_LIMITS = {'refusal_per_1000': 5, 'refusal_share': 0.25, 'self_ref_per_1000': 10, 'flagged_share': 0.45,
+SIGNAL_LIMITS = {'undone_per_1000': 4, 'min_undone': 3, 'refusal_per_1000': 5, 'refusal_share': 0.25, 'self_ref_per_1000': 10, 'flagged_share': 0.45,
                  'colon_per_1000': 15, 'sentence_cv': 0.45, 'paragraph_cv': 0.40, 'one_sentence_share': 0.25,
                  'dash_per_1000': 14, 'min_cases': 2, 'min_colons': 3}
 
@@ -282,15 +303,17 @@ def measure(texts: list[tuple[str, str]]) -> dict:
     for index, par in enumerate(pars):
         par['index'] = index
     total = sum(len(words(p['text'])) for p in pars)
-    found = {k: [] for k in ('refusal', 'self_ref', 'inoculation', 'colon', 'anaphora', 'dash')}
+    found = {k: [] for k in ('refusal', 'self_ref', 'undone', 'inoculation', 'colon', 'anaphora', 'dash')}
     for par, caveat, sent in [(p, c, s) for p in pars for c, s in p['sentences']]:
         spans = {}
-        for kind in ('inoculation', 'refusal', 'self_ref'):
+        for kind in ('inoculation', 'refusal', 'undone', 'self_ref'):
             spans[kind] = [m for m in RX[kind].finditer(sent)]
         taken = [(m.start(), m.end()) for m in spans['inoculation']]
         # a disowned cliché is counted once, as inoculation
         spans['refusal'] = [m for m in spans['refusal'] if not any(a < m.end() and m.start() < b for a, b in taken)]
         taken += [(m.start(), m.end()) for m in spans['refusal']]
+        spans['undone'] = [m for m in spans['undone'] if not any(a < m.end() and m.start() < b for a, b in taken)]
+        taken += [(m.start(), m.end()) for m in spans['undone']]
         # «дневник не говорит» is a refusal; its «дневник» is not counted again as self_ref
         spans['self_ref'] = [m for m in spans['self_ref'] if not any(a < m.end() and m.start() < b for a, b in taken)]
         hits = {k: [m.group(0) for m in v] for k, v in spans.items()}
@@ -356,6 +379,10 @@ def signals(cat: dict, dist: dict, n_pars: int, n_prose: int, total: int) -> lis
     if own['count'] >= lim['min_cases'] and own['per_1000'] >= lim['self_ref_per_1000']:
         out.append(f'текст о своих данных и устройстве {of_paragraphs(own["paragraphs"], n_pars)}: {own["count"]}, '
                    f'{number(own["per_1000"])} на 1000 слов')
+    undone = cat['undone']
+    if undone['count'] >= lim['min_undone'] and undone['per_1000'] >= lim['undone_per_1000']:
+        out.append(f'протокол несделанного (что не мерили, не исключали, не оценивали): {undone["count"]}, '
+                   f'{number(undone["per_1000"])} на 1000 слов')
     if dist['flagged_paragraphs'] >= lim['min_cases'] and dist['flagged_share'] >= lim['flagged_share']:
         out.append(f'отказ или текст о своих данных {of_paragraphs(dist["flagged_paragraphs"], n_pars)}')
     for kind, label in (('inoculation', '«прививка», штамп назван ради отказа от него'),

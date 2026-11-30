@@ -51,7 +51,7 @@ claims: [data/claims.csv]
 data_dirs: [data, ../shared/data]  # где искать CSV и JSON из локаторов
 numbers: {decimal: ",", renderers: ["percent:2", "fixed:2"], allow: ["2,5"], integers: false}
 caveats:
-  C1: {text: Пробовали один сорт чая, pattern: null}
+  C1: {text: Чай был один — шэн пуэр 2019 года, pattern: null}
 required_caveats: [C1]
 public: {forbidden: ['секретн'], allow_external_links: false, assets_dir: assets}
 figures: {manifest: assets/*manifest.json}
@@ -80,7 +80,7 @@ planned → plan-draft → plan-approved → writing → article-review → read
 Обязательная оговорка помечается меткой перед её формулировкой, в том же абзаце. После метки должно идти не меньше трёх слов оговорки, иначе метка не засчитывается (`markers_without_text`). Метки внутри блоков кода не считаются.
 
 ```markdown
-<!-- caveat:C1 --> Пробовал только один сорт, поэтому выводы скромные.
+<!-- caveat:C1 --> Пил я всё это время один чай — шэн пуэр 2019 года.
 ```
 
 `pattern` в описании оговорки нужен только для статей, перенесённых без меток: тогда оговорка ищется по регулярному выражению. Проверка статьи требует все оговорки из `required_caveats` и из записей разделов. Проверка одного раздела требует только оговорки, закреплённые за ним в `sections[].caveats`.
