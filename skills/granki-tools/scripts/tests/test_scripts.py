@@ -100,6 +100,23 @@ class CheckTests(SeriesCase):
         self.assertEqual(code, 0, report)
         self.assertEqual({c['name']: c for c in report['checks']}['numbers']['approximate'], 1)
 
+    def test_number_with_thousands_spaces_is_one_number(self):
+        # «12 450» and «около 12 000» are 12450 and 12000, not 12 and 450; a no-break space too.
+        self.edit(self.green / 'plan.md', 'allow: ["2,5"]}', 'allow: ["2,5"], integers: true}')
+        with (self.green / 'data/claims.csv').open('a', encoding='utf-8') as f:
+            f.write('T-price,Цена набора,12450,derived: сумма чеков\n')
+        for text, code_expected in [('набор стоил 12 450 ₽', 0), ('набор стоил около 12\u00a0000 ₽', 0),
+                                    ('набор стоил 12 500 ₽', 1)]:
+            with self.subTest(text=text):
+                section = self.green / 'sections/01-results.md'
+                original = section.read_text(encoding='utf-8')
+                self.edit(section, 'вода была 80,0 градусов.', f'вода была 80,0 градусов, {text}.')
+                code, report = run(check, '--plan', self.green / 'plan.md')
+                section.write_text(original, encoding='utf-8')
+                self.assertEqual(code, code_expected, report)
+                numbers = {c['name']: c for c in report['checks']}['numbers']
+                self.assertNotIn('450', [u['number'] for u in numbers['untraced']])
+
     def test_rounded_forms(self):
         # {form: not below the value}: «почти 90%» fits 87,5% but not 94,4%; 149 is not «около 100».
         self.assertEqual(check.rounded_forms(0.875), {'88': True, '90': True})

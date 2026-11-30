@@ -35,6 +35,7 @@ class NumbersTests(unittest.TestCase):
 
     def test_integer_tokens(self):
         self.assertEqual(integer_tokens('На 62 текстах Qwen3 и 27B, версия 2.6 и 3,5; 2026 год'), ['62', '2026'])
+        self.assertEqual(integer_tokens('цена 340 000 ₽, 1\u00a0200 и 12\u202f500 шт.'), ['340000', '1200', '12500'])
 
 
 class ClaimsRegressionTests(SeriesCase):
