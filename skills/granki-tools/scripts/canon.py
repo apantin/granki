@@ -141,6 +141,9 @@ def main(argv=None) -> int:
     except (GrankiError, OSError) as error:
         sys.stdout.write(dump_json({'status': 'error', 'reason': str(error)}))
         return 2
+    except Exception as error:  # broken YAML and the like: still JSON and exit code 2, not a traceback
+        sys.stdout.write(dump_json({'status': 'error', 'reason': f'{type(error).__name__}: {error}'}))
+        return 2
     sys.stdout.write(dump_json(merged) if args.format == 'json' else markdown(merged))
     return 0
 

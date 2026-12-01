@@ -78,6 +78,14 @@ def sections_dir(plan: dict) -> Path:
     return plan['_root'] / plan['sections_dir']
 
 
+def unplanned_files(meta: dict, plan: dict) -> list[str]:
+    """Section files on disk that the plan does not list: they would be built and published unaccepted."""
+    known = {e.get('file') for e in meta.get('sections', [])}
+    if not sections_dir(plan).is_dir():
+        return []
+    return [f'{p.name} (нет в плане)' for p in section_paths(sections_dir(plan)) if p.name not in known]
+
+
 def set_status(path: Path, status: str, actor: str, force: bool) -> dict:
     meta, body, plan = load(path)
     current = plan['status']
@@ -86,25 +94,30 @@ def set_status(path: Path, status: str, actor: str, force: bool) -> dict:
     if status in ('published', 'revising') and not force:
         raise GrankiError(f'Use the "{"publish" if status == "published" else "revise"}" command for {status}')
     allowed = TRANSITIONS.get(current, set())
-    if status not in allowed and not force:
+    forced = status not in allowed
+    if forced and not force:
         raise GrankiError(f'Transition {current} -> {status} is not in the lifecycle; allowed: {", ".join(sorted(allowed))}')
-    if status == 'plan-approved' and not force:
+    if status == 'plan-approved':
         context = series_of(path)
         if context and context[1].get('status') == 'draft':
-            raise GrankiError('The series plan is still a draft: approve it first (plan.py series --set approved), '
-                              'or pass --force when the author approves the article plan anyway')
-    if status == 'article-review' and not force:
+            if not force:
+                raise GrankiError('The series plan is still a draft: approve it first (plan.py series --set approved), '
+                                  'or pass --force when the author approves the article plan anyway')
+            forced = True
+    if status == 'article-review':
         pending = []
         for e in meta.get('sections', []):
             file = sections_dir(plan) / e.get('file', '')
             text_sha = sha256_text(file.read_text(encoding='utf-8')) if file.is_file() else None
             if e.get('status') != 'accepted' or not e.get('accepted_sha') or e.get('accepted_sha') != text_sha:
                 pending.append(e.get('file'))
-        if pending:
+        pending += unplanned_files(meta, plan)
+        if pending and not force:
             raise GrankiError('Article review needs every section accepted and unchanged since; not yet: ' + ', '.join(pending))
+        forced = forced or bool(pending)
     meta['status'] = status
     save(path, meta, body)
-    log(plan, actor, f'статус статьи: {current} → {status}' + (' (принудительно)' if status not in allowed else ''))
+    log(plan, actor, f'статус статьи: {current} → {status}' + (' (принудительно)' if forced else ''))
     return {'status': 'passed', 'plan': str(path), 'from': current, 'to': status}
 
 
@@ -176,6 +189,9 @@ def upsert_entry(path: Path, name: str, caveats: list[str] | None, claims: list[
     created = entry is None
     if status and status not in SECTION_STATUSES:
         raise GrankiError(f'Unknown section status {status!r}')
+    if status == 'accepted':
+        # acceptance records the text hash and checks gaps and findings: only "section --set accepted" does that
+        raise GrankiError('entry cannot set "accepted": add the entry, then run plan.py section --file … --set accepted')
     if created:
         entry = {'file': name, 'status': status or 'planned'}
         index = next((i + 1 for i, e in enumerate(entries) if e.get('file') == after), len(entries)) if after else len(entries)
@@ -245,9 +261,11 @@ def publish(path: Path, url: str | None, date: str | None, actor: str, html: Pat
     # the author accepted a text; a later edit must be accepted again before it goes out
     changed = [e.get('file') for e in meta.get('sections', [])
                if e.get('status') != 'accepted' or shas.get(e.get('file')) != e.get('accepted_sha')]
+    changed += unplanned_files(meta, plan)
     if changed and not force:
         raise GrankiError('Sections not accepted or changed after acceptance: ' + ', '.join(changed) +
-                          '. Accept them again (plan.py section --set accepted), or pass --force')
+                          '. Accept them again (plan.py section --set accepted; a file missing from the plan: '
+                          'plan.py sync or entry first), or pass --force')
     version = int(meta.get('version', 1))
     release = {'version': version, 'date': date or datetime.date.today().isoformat()}
     if url:
@@ -264,7 +282,8 @@ def publish(path: Path, url: str | None, date: str | None, actor: str, html: Pat
     meta.setdefault('published', []).append(release)
     meta['status'] = 'published'
     save(path, meta, body)
-    log(plan, actor, f'опубликована версия {version}' + (f': {url}' if url else ''))
+    log(plan, actor, f'опубликована версия {version}' + (f': {url}' if url else '')
+        + (' (принудительно, не приняты или изменены: ' + ', '.join(changed) + ')' if changed else ''))
     return {'status': 'passed', 'plan': str(path), 'version': version, 'sections': len(shas), 'commit': commit}
 
 

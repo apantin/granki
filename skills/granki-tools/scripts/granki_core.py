@@ -279,21 +279,25 @@ def render(value, renderers: list[str], decimal: str = ',') -> set[str]:
     return forms
 
 
-def caveat_markers(text: str) -> list[str]:
-    """Caveat markers outside code that are followed by the caveat's own words."""
+def _marker_hits(text: str) -> list[tuple[str, bool]]:
+    """(caveat ID, followed by the caveat's own words) for every marker outside code, in order."""
     code_free = strip_code(text)
-    found = []
+    hits = []
     for match in MARKER.finditer(code_free):
         paragraph = code_free[match.end():].split('\n\n', 1)[0]
-        if len(re.findall(r'\w{2,}', COMMENT.sub('', paragraph))) >= 3:
-            found.append(match.group(1))
-    return found
+        hits.append((match.group(1), len(re.findall(r'\w{2,}', COMMENT.sub('', paragraph))) >= 3))
+    return hits
+
+
+def caveat_markers(text: str) -> list[str]:
+    """Caveat markers outside code that are followed by the caveat's own words."""
+    return [cid for cid, has_text in _marker_hits(text) if has_text]
 
 
 def bare_markers(text: str) -> list[str]:
-    """Caveat markers outside code with no caveat text after them."""
-    with_text = set(caveat_markers(text))
-    return [m.group(1) for m in MARKER.finditer(strip_code(text)) if m.group(1) not in with_text]
+    """Caveat markers outside code with no caveat text after them. Judged per marker: a bare marker
+    stays bare even when the same caveat is written out elsewhere."""
+    return [cid for cid, has_text in _marker_hits(text) if not has_text]
 
 
 def link_targets(text: str) -> list[str]:

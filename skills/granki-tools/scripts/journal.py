@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -184,8 +185,21 @@ def normalize(item: dict) -> dict:
     return {**item, 'severity': severity, 'kind': kind}
 
 
+def review_source(journal: Path, source: str) -> tuple[str, list[str]]:
+    """The review path as the journal stores it (relative to the journal) and warnings. A path given
+    relative to the working folder is accepted and rewritten; a missing .md review is reported."""
+    if (journal.parent / source).is_file() or not source.endswith('.md'):
+        return source, []
+    given = Path(source)
+    if given.is_file():
+        return os.path.relpath(given.resolve(), journal.parent.resolve()), []
+    return source, [f'review file {source} not found next to the journal ({journal.parent}): '
+                    'its findings: list was not updated; pass --source relative to the journal']
+
+
 def add(path: Path, source: str, findings: list[dict], actor: str) -> dict:
     findings = [normalize(f) for f in findings]
+    source, warnings = review_source(path, source)
     with locked(path):
         lines = read(path)
         _, last, rows = table(lines)
@@ -205,7 +219,10 @@ def add(path: Path, source: str, findings: list[dict], actor: str) -> dict:
                                ', '.join(targets))
         write(path, lines)
     linked = link_review(path, source, ids)
-    return {'status': 'passed', 'journal': str(path), 'added': ids, 'review_updated': linked}
+    report = {'status': 'passed', 'journal': str(path), 'added': ids, 'review_updated': linked}
+    if warnings:
+        report['warnings'] = warnings
+    return report
 
 
 def set_status(path: Path, ids: list[str], status: str, note: str | None, actor: str) -> dict:
@@ -347,7 +364,10 @@ def main(argv=None) -> int:
                 report = series_list(args.series, args.all)
             elif args.journal:
                 plan = args.plan or args.journal.parent / 'plan.md'
-                report = {'status': 'passed', **describe(args.journal, plan, args.all)}
+                series_plan = args.journal.parent / 'series-plan.md'
+                # a series journal has ARTICLE/FILE targets: read them the way list --series does
+                reader = series_reader(series_plan) if not args.plan and series_plan.is_file() else None
+                report = {'status': 'passed', **describe(args.journal, plan, args.all, reader)}
             else:
                 raise GrankiError('list needs --journal or --series')
         elif not args.journal:

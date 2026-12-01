@@ -288,7 +288,10 @@ def render_article(pandoc, plan_path: Path, number: int, html_vars: dict) -> dic
             'figures': [dict(file=p.name, sha256=sha(p.read_bytes())) for p in images], 'checks': proof}
 
 
-def build(pandoc, plan_paths: list[Path], output: Path, settings: dict, first_number: int = 1) -> dict:
+def build(pandoc, plan_paths: list[Path], output: Path, settings: dict, first_number: int = 1,
+          partial: bool = False) -> dict:
+    """Write the pages, the index and manifest.json. `partial` (one article of a series): pages and
+    manifest entries of the other articles in the folder stay, and their index is not rebuilt."""
     output.mkdir(parents=True, exist_ok=True)
     html_vars = {'brand': settings.get('brand') or 'Granki', 'tagline': settings.get('tagline')}
     pages, cards, entries = {}, [], []
@@ -313,21 +316,42 @@ def build(pandoc, plan_paths: list[Path], output: Path, settings: dict, first_nu
              '<ol class="article-list">' + ''.join(cards) + '</ol></main></body></html>\n')
     pages['index.html'] = index
     previous = output / 'manifest.json'
-    removed = []
-    if previous.is_file():  # pages of articles no longer in the series
+    removed, old, old_index = [], [], None
+    if previous.is_file():
         try:
-            old = [a['file'] for a in json.loads(previous.read_text(encoding='utf-8')).get('articles', [])]
-        except (ValueError, KeyError, TypeError):
+            data = json.loads(previous.read_text(encoding='utf-8'))
+            old, old_index = list(data.get('articles', [])), data.get('index')
+        except (ValueError, KeyError, TypeError, AttributeError):
             old = []
-        for name in old:
-            if name not in pages and (output / name).is_file():
+    index_info = dict(file='index.html', sha256=sha(index.encode()))
+    listed = entries
+    if partial:
+        built = {e['file']: e for e in entries}
+        others = [a for a in old if isinstance(a, dict) and a.get('file') and a['file'] not in built
+                  and (output / a['file']).is_file()]
+        if others:  # the folder holds a series build: keep its index and the other articles
+            listed = []
+            for a in old:
+                if not isinstance(a, dict):
+                    continue
+                if a.get('file') in built:
+                    listed.append(built.pop(a['file']))
+                elif a in others:
+                    listed.append(a)
+            listed += list(built.values())
+            if (output / 'index.html').is_file() and isinstance(old_index, dict) and old_index.get('file') == 'index.html':
+                del pages['index.html']
+                index_info = old_index
+    else:  # pages of articles no longer in the series
+        for name in [a.get('file') for a in old if isinstance(a, dict)]:
+            if name and name not in pages and (output / name).is_file():
                 (output / name).unlink()
                 removed.append(name)
     for filename, document in pages.items():
         (output / filename).write_text(document, encoding='utf-8')
     version = subprocess.check_output([pandoc, '--version'], text=True).splitlines()[0]
     manifest = dict(status='passed', pandoc=version, template_sha256=sha(TEMPLATE.read_bytes()),
-                    articles=entries, index=dict(file='index.html', sha256=sha(index.encode())))
+                    articles=listed, index=index_info)
     (output / 'manifest.json').write_text(dump_json(manifest), encoding='utf-8')
     return {'status': 'passed', 'output': str(output), 'articles': len(entries), 'removed_pages': removed,
             'images': sum(e['checks']['images'] for e in entries),
@@ -363,7 +387,8 @@ def main(argv=None) -> int:
                 settings = dict(series.get('html', {}))
                 settings.setdefault('index_title', series.get('title'))
                 number = series['articles'].index(args.plan.resolve().parent.name) + 1
-            report = build(pandoc, plans, args.output.resolve(), settings, first_number=number)
+            # an article of a series may be rebuilt into the series folder; a standalone article owns its folder
+            report = build(pandoc, plans, args.output.resolve(), settings, first_number=number, partial=bool(context))
             sys.stdout.write(dump_json(report))
             return 0
         report = build(pandoc, plans, args.output.resolve(), settings)
