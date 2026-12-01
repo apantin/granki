@@ -61,7 +61,7 @@
 
 - Ядро [BMad Method](https://github.com/bmad-code-org/BMAD-METHOD) v6.12: party mode, ревью, подсказки по шагам и общие скрипты. Модуль BMM для разработки софта не нужен.
 - Node.js 20.12+, Python 3.11+, [uv](https://docs.astral.sh/uv/). Для HTML — [Pandoc](https://pandoc.org/).
-- Claude Code или Codex.
+- Claude Code, Codex или Antigravity CLI.
 
 ## Установка
 
@@ -71,15 +71,17 @@ npx bmad-method@6.12.4 install --directory . --modules core \
   --tools claude-code,codex --yes
 ```
 
-Для локальной разработки вместо URL укажи путь к копии репозитория. Затем поставь комнаты:
+В `--tools` перечисли свои среды: `claude-code` ставит скиллы в `.claude/skills`, `codex` и `antigravity-cli` — в `.agents/skills`. Для Antigravity CLI: `--tools antigravity-cli`. Для локальной разработки вместо URL укажи путь к копии репозитория. Затем поставь комнаты:
 
 ```bash
 uv run .claude/skills/granki-tools/scripts/rooms.py install --project-root .
 ```
 
+Без Claude Code скрипт лежит в `.agents/skills/granki-tools/scripts/`.
+
 Главред сам предложит это при первом запуске, если комнат нет.
 
-> **Возможен конфликт с другими скиллами.** Если в среде стоят другие наборы для редактуры, статей или правил стиля, агент может выбрать их скилл вместо скилла Granki. Редакторские справочники уже входят в Granki, поэтому такие наборы лучше отключить в проекте с серией. Как это сделать в Claude Code, Codex, Gemini CLI, Copilot, OpenCode, Cursor и Windsurf — в [conflicts.md](docs/user/conflicts.md).
+> **Возможен конфликт с другими скиллами.** Если в среде стоят другие наборы для редактуры, статей или правил стиля, агент может выбрать их скилл вместо скилла Granki. Редакторские справочники уже входят в Granki, поэтому такие наборы лучше отключить в проекте с серией. Как это сделать в Claude Code, Codex, Gemini CLI, Antigravity CLI, Copilot, OpenCode, Cursor и Windsurf — в [conflicts.md](docs/user/conflicts.md).
 
 ## Обновление
 

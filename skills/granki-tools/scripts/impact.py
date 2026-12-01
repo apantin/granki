@@ -72,7 +72,10 @@ def impact(series_path: Path, claim_ids: list[str], terms: list[str], explicit: 
                     reasons.append({'claim': cid, 'how': 'declared'})
                 elif cid in claims:
                     forms = render(claims[cid], numbers['renderers'], numbers['decimal'])
-                    if any(re.search(r'(?<![\w,.])' + re.escape(f) + r'(?![\w])', text) for f in forms):
+                    if numbers.get('integers'):  # the same integer forms check.py accepts
+                        forms |= render(claims[cid], ['fixed:0', 'percent:0'], numbers['decimal'])
+                    # not a part of a longer number: «25» is not in «25,5», «125» or «25 000»
+                    if any(re.search(r'(?<![\w,.])(?<!\d[ \u00a0\u202f])' + re.escape(f) + r'(?![\w]|[,.]\d|[ \u00a0\u202f]\d{3}(?!\d))', text) for f in forms):
                         reasons.append({'claim': cid, 'how': 'value match'})
             for term in terms:
                 if re.search(term, text, re.I):

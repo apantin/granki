@@ -55,6 +55,16 @@
 - **Если имена совпали:** проектный скилл побеждает пользовательский.
 - [Скиллы](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/skills.md), [команды](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/commands.md).
 
+### Antigravity CLI
+
+Сверено со встроенной документацией `agy` 1.5.20 (скилл `agy-customizations`) 2026-12-01.
+
+- **Где ищет скиллы:** `.agents/skills/` проекта (Granki ставится туда с `--tools antigravity-cli`, как и для Codex), личные — `~/.agents/skills/` и `~/.gemini/config/`. Папку `.claude/skills/` Antigravity не читает.
+- **Посмотреть:** спроси агента, какие скиллы ему доступны: `agy -p "перечисли доступные скиллы"`. Плагины — `agy plugin list`.
+- **Отключить плагин:** `agy plugin disable <плагин>`. Запись попадает в `~/.gemini/config/config.json`, то есть действует во всех проектах. Отключение для одного проекта в документации не показано.
+- **Отключить личный скилл в проекте:** в документации способа нет. Если чужой скилл перехватывает работу, называй скилл Granki явно.
+- **Если имена совпали:** проектный скилл побеждает личный.
+
 ### GitHub Copilot CLI
 
 - **Посмотреть:** `/skills list` или `copilot skill list`.

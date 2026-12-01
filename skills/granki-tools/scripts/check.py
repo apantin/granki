@@ -113,26 +113,28 @@ def check_numbers(texts, claims, plan):
 
 
 def check_caveats(texts, plan, scope_files):
-    required = {}
+    # (caveat, section) pairs: a caveat pinned to several sections is required in each of them
+    required = []
     if scope_files is None:
-        for cid in plan['required_caveats']:
-            required[cid] = None
+        required += [(cid, None) for cid in plan['required_caveats']]
     for entry in plan['sections']:
         if scope_files is None or entry.get('file') in scope_files:
-            for cid in entry.get('caveats', []):
-                required[cid] = entry.get('file')
+            required += [(cid, entry.get('file')) for cid in entry.get('caveats', [])]
+    pinned = {cid for cid, where in required if where}
+    # a required caveat pinned to a section is checked there; the article-wide entry would only repeat it
+    required = sorted({r for r in required if r[1] or r[0] not in pinned}, key=lambda r: (r[0], r[1] or ''))
     joined = '\n\n'.join(t for _, t in texts)
     markers = set(caveat_markers(joined))
     bare = sorted(set(bare_markers(joined)))
     found, missing = {}, []
-    for cid, where in sorted(required.items()):
+    for cid, where in required:
         scope_text = joined if where is None else next((t for n, t in texts if n == where), '')
         if cid in markers and (where is None or cid in caveat_markers(scope_text)):
-            found[cid] = 'marker'
+            found.setdefault(cid, 'marker')
             continue
         pattern = (plan['caveats'].get(cid) or {}).get('pattern')
         if pattern and re.search(pattern, scope_text, re.I):
-            found[cid] = 'pattern'
+            found.setdefault(cid, 'pattern')
             continue
         missing.append({'caveat': cid, 'section': where})
     unknown = sorted(c for c in markers | set(bare) if c not in plan['caveats'])

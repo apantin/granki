@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_scripts import (SCRIPTS, SeriesCase, build_html, check, claims, impact, journal, canon,  # noqa: E402
                           run, status)
+from test_scripts import plan as PLAN  # noqa: E402
 from granki_core import decimal_tokens, integer_tokens, prose, render, split_frontmatter  # noqa: E402
 
 FINDING = {'target': '01-results.md', 'where': 'абз. 1', 'severity': 'обычно', 'kind': 'спорная',
@@ -455,6 +456,7 @@ class PublishGateTests(SeriesCase):
         self.assertEqual(code, 2)
         self.assertIn('00-intro.md', report['reason'])
         self.assertEqual(run(plan_cli, 'publish', '--plan', plan, '--force')[0], 0)
+        self.assertIn('принудительно', (self.green / 'journal.md').read_text(encoding='utf-8').splitlines()[-1])
 
 
 class BranchReviewTests(SeriesCase):
@@ -518,6 +520,9 @@ class SeriesGateTests(SeriesCase):
         self.assertEqual(code, 2)
         self.assertIn('series plan is still a draft', report['reason'])
         self.assertEqual(run(plan_cli, 'status', '--plan', plan, '--set', 'plan-approved', '--force')[0], 0)
+        # a gate passed with --force is a forced transition and the journal says so
+        last = [line for line in (self.green / 'journal.md').read_text(encoding='utf-8').splitlines() if 'plan-approved' in line][-1]
+        self.assertIn('принудительно', last)
 
 
 class SecondRunRegressionTests(SeriesCase):
@@ -608,3 +613,117 @@ class WorkspaceTests(unittest.TestCase):
         self.assertFalse((tmp / 'src/01-green/journal.md').exists())
         state = run(status, '--series', tmp / 'pilot/series-plan.md')[1]['articles'][0]
         self.assertIn('02-more.md', [s['file'] for s in state['sections'] if s['status'] == 'drafted'])
+
+
+class AntigravityReviewTests(SeriesCase):
+    """Cases from an independent review by Antigravity (Gemini), 2026-12-01."""
+
+    def test_caveat_pinned_to_two_sections_is_checked_in_each(self):
+        p = self.green / 'plan.md'
+        self.edit(p, 'status: drafted, claims: [T-best-share]}', 'status: drafted, claims: [T-best-share], caveats: [C1]}')
+        # the caveat is written out only in the last of its two sections
+        self.edit(self.green / 'sections/00-intro.md', '<!-- caveat:C1 --> ', '')
+        self.edit(self.green / 'sections/01-results.md', '## Результаты\n', '## Результаты\n\n<!-- caveat:C1 --> Пробовал только один сорт чая.\n')
+        code, report = run(check, '--plan', p)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.failed(report)['caveats']['missing'], [{'caveat': 'C1', 'section': '00-intro.md'}])
+
+    def test_bare_marker_is_reported_even_when_the_caveat_is_written_elsewhere(self):
+        results = self.green / 'sections/01-results.md'
+        results.write_text(results.read_text(encoding='utf-8') + '\n<!-- caveat:C1 -->\n', encoding='utf-8')
+        code, report = run(check, '--plan', self.green / 'plan.md')
+        self.assertEqual(self.failed(report)['caveats']['markers_without_text'], ['C1'])
+
+    def test_impact_sees_integer_forms_and_not_parts_of_longer_numbers(self):
+        p = self.green / 'plan.md'
+        self.edit(p, 'allow: ["2,5"]}', 'allow: ["2,5"], integers: true}')
+        self.edit(self.green / 'sections/00-intro.md', 'три раза подряд.', 'три раза подряд при 80 градусах, доля 0,95.')
+        code, report = run(impact, '--series', self.series, '--claim', 'T-best-temp')
+        self.assertEqual(code, 0, report)
+        green = next(a for a in report['articles'] if a['article'] == '01-green')
+        self.assertIn('00-intro.md', [s['section'] for s in green['affected_sections']])
+        # T-best-share renders as «0,9»: «0,95» is another number
+        code, report = run(impact, '--series', self.series, '--claim', 'T-best-share')
+        green = next(a for a in report['articles'] if a['article'] == '01-green')
+        self.assertNotIn('00-intro.md', [s['section'] for s in green['affected_sections']])
+        # nor is «80» in «80 000» or «1 080»
+        self.edit(self.green / 'sections/00-intro.md', 'при 80 градусах', 'за 80 000 и 1 080 рублей')
+        code, report = run(impact, '--series', self.series, '--claim', 'T-best-temp')
+        green = next(a for a in report['articles'] if a['article'] == '01-green')
+        self.assertNotIn('00-intro.md', [s['section'] for s in green['affected_sections']])
+
+    def test_forced_review_of_an_article_without_sections_folder(self):
+        p = self.green / 'plan.md'
+        shutil.rmtree(self.green / 'sections')
+        self.edit(p, '  - {file: 00-intro.md', '  - {file: 00-gone.md')
+        code, report = run(PLAN, 'status', '--plan', p, '--set', 'article-review', '--force')
+        self.assertEqual(code, 0, report)
+
+    def test_section_file_missing_from_the_plan_blocks_review_and_publication(self):
+        p = self.green / 'plan.md'
+        self.assertEqual(run(PLAN, 'section', '--plan', p, '--file', '01-results.md', '--set', 'accepted')[0], 0)
+        (self.green / 'sections/02-extra.md').write_text('## Ещё\n\n[нужно от автора: что тут]\n', encoding='utf-8')
+        code, report = run(PLAN, 'status', '--plan', p, '--set', 'article-review')
+        self.assertEqual(code, 2)
+        self.assertIn('02-extra.md', report['reason'])
+        self.assertEqual(run(PLAN, 'status', '--plan', p, '--set', 'ready', '--force')[0], 0)
+        code, report = run(PLAN, 'publish', '--plan', p)
+        self.assertEqual(code, 2)
+        self.assertIn('02-extra.md', report['reason'])
+
+    def test_entry_cannot_accept_a_section(self):
+        code, report = run(PLAN, 'entry', '--plan', self.green / 'plan.md', '--file', '02-ghost.md', '--set', 'accepted')
+        self.assertEqual(code, 2)
+        self.assertNotIn('02-ghost.md', (self.green / 'plan.md').read_text(encoding='utf-8'))
+
+    def test_series_journal_listed_by_journal_reads_article_targets(self):
+        findings = self.tmp / 'f.json'
+        findings.write_text(json.dumps([{**FINDING, 'target': '01-green/00-intro.md', 'before': '«один сорт три раза»'}],
+                                       ensure_ascii=False), encoding='utf-8')
+        self.assertEqual(run(journal, 'add', '--journal', self.tmp / 'journal.md', '--source', 'ревью серии',
+                             '--findings', findings)[0], 0)
+        code, report = run(journal, 'list', '--journal', self.tmp / 'journal.md')
+        self.assertEqual(code, 0, report)
+        self.assertIs(report['findings'][0]['still_present'], True)
+
+    def test_add_accepts_a_review_path_relative_to_the_working_folder(self):
+        review = self.green / 'reviews/section-01-results-evidence.md'
+        review.parent.mkdir()
+        review.write_text('---\nscope: section\ntarget: 01-results.md\nfindings: []\n---\n\nОтчёт.\n', encoding='utf-8')
+        findings = self.tmp / 'f.json'
+        findings.write_text(json.dumps([FINDING], ensure_ascii=False), encoding='utf-8')
+        cwd = os.getcwd()
+        os.chdir(self.tmp)
+        try:
+            code, report = run(journal, 'add', '--journal', '01-green/journal.md',
+                               '--source', '01-green/reviews/section-01-results-evidence.md', '--findings', findings)
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(code, 0, report)
+        self.assertTrue(report['review_updated'])
+        self.assertIn('- N001', review.read_text(encoding='utf-8'))
+        self.assertIn('| reviews/section-01-results-evidence.md |', (self.green / 'journal.md').read_text(encoding='utf-8'))
+        code, report = run(journal, 'add', '--journal', self.green / 'journal.md', '--source', 'reviews/nope.md',
+                           '--findings', findings)
+        self.assertEqual(code, 0)
+        self.assertIn('reviews/nope.md', report['warnings'][0])
+
+    def test_canon_reports_broken_yaml_as_json(self):
+        self.series.write_text('---\ngranki: 1\ntitle: [broken\n---\n', encoding='utf-8')
+        code, report = run(canon, '--series', self.series)
+        self.assertEqual((code, report['status']), (2, 'error'))
+
+
+@unittest.skipUnless(os.environ.get('GRANKI_PANDOC') or shutil.which('pandoc'), 'Pandoc is not available')
+class SingleArticleIntoSeriesFolderTests(SeriesCase):
+    def test_one_article_build_keeps_the_other_pages_and_the_index(self):
+        out = self.tmp / 'site'
+        self.assertEqual(run(build_html, '--series', self.series, '--output', out)[0], 0)
+        index = (out / 'index.html').read_bytes()
+        code, report = run(build_html, '--plan', self.green / 'plan.md', '--output', out)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report['removed_pages'], [])
+        self.assertTrue((out / '02-black.html').is_file())
+        self.assertEqual((out / 'index.html').read_bytes(), index)
+        listed = [a['file'] for a in json.loads((out / 'manifest.json').read_text(encoding='utf-8'))['articles']]
+        self.assertEqual(listed, ['01-green.html', '02-black.html'])

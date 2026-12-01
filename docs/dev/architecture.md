@@ -18,6 +18,8 @@
 - справку `bmad-help` с этапами Granki;
 - настройки модуля в `_bmad/granki/`.
 
+С `--tools antigravity-cli` скиллы ложатся в `.agents/skills`, как для Codex: Antigravity CLI 1.5.20 ищет их там, а `.claude/skills` не читает. Проверено 2026-12-01 прогоном серии в Antigravity: скиллы находятся, скрипты запускаются, линзы ревью работают как субагенты.
+
 После этого `rooms.py install` добавляет составы комнат в `_bmad/custom/bmad-party-mode.toml`, и все 5 комнат разбираются `resolve_party.py` из BMad.
 
 В проекте-пользователе стоит коммитить `_bmad/custom/*.toml`, кроме `*.user.toml`. Установленные скиллы и скрипты BMad воспроизводит установщик.
